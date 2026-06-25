@@ -45,29 +45,75 @@ HIGH_SIMILAR = [
 ALL_SIMILAR = VERY_HIGH_SIMILAR + HIGH_SIMILAR
 
 # =============================================================================
+# Cached processed dataframe (lazy-loaded)
+_ALL_PROCESSED_DF = None
+
+
+def _get_base_path():
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _load_all_processed():
+    """Load the consolidated processed CSV (from NB01) once and cache it."""
+    global _ALL_PROCESSED_DF
+    if _ALL_PROCESSED_DF is not None:
+        return _ALL_PROCESSED_DF
+
+    base_path = _get_base_path()
+    processed_path = os.path.join(base_path, "data", "processed", "all_assets_processed.csv")
+
+    if os.path.exists(processed_path):
+        print(f"Loading processed data from: {processed_path}")
+        df = pd.read_csv(processed_path, parse_dates=["Date"])
+        _ALL_PROCESSED_DF = df
+        return df
+
+    print("WARNING: all_assets_processed.csv not found.")
+    print(f"  Looked in: {processed_path}")
+    print("  Run notebook 01_data_cleaning_and_features.ipynb first to generate it.")
+    return None
 
 
 def load_asset(asset_name, use_raw=False):
-    """Load asset data from processed or raw folder"""
-    base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    """Load asset data — tries processed CSV first, falls back to raw."""
+    base_path = _get_base_path()
 
     if use_raw:
         file_path = os.path.join(base_path, "data", "raw", f"{asset_name}.csv")
-    else:
-        file_path = os.path.join(base_path, "data", "processed", f"{asset_name}_processed.csv")
         if not os.path.exists(file_path):
-            # Fallback to raw
-            file_path = os.path.join(base_path, "data", "raw", f"{asset_name}.csv")
+            print(f"Error: Raw file not found for {asset_name}: {file_path}")
+            return None
+        df = pd.read_csv(file_path, parse_dates=["Date"])
+        df.set_index("Date", inplace=True)
+        return df
 
-    if not os.path.exists(file_path):
-        print(f"Error: File not found for {asset_name}")
-        print(f"Looked in: {file_path}")
-        return None
+    # Try consolidated processed file (correct approach — NB01 outputs one big CSV)
+    df_all = _load_all_processed()
+    if df_all is not None:
+        df = df_all[df_all["ticker"] == asset_name].copy()
+        if len(df) > 0:
+            df = df.set_index("Date").sort_index()
+            return df
+        else:
+            print(f"Warning: ticker '{asset_name}' not found in processed data.")
 
-    df = pd.read_csv(file_path)
-    df['Date'] = pd.to_datetime(df['Date'])
-    df.set_index('Date', inplace=True)
-    return df
+    # Fallback: try per-asset files (legacy path — may not exist)
+    legacy_path = os.path.join(base_path, "data", "processed", f"{asset_name}_processed.csv")
+    if os.path.exists(legacy_path):
+        df = pd.read_csv(legacy_path, parse_dates=["Date"])
+        df.set_index("Date", inplace=True)
+        return df
+
+    # Final fallback: raw data
+    raw_path = os.path.join(base_path, "data", "raw", f"{asset_name}.csv")
+    if os.path.exists(raw_path):
+        print(f"  Note: Using raw data for {asset_name} (processed not found)")
+        df = pd.read_csv(raw_path, parse_dates=["Date"])
+        df.set_index("Date", inplace=True)
+        return df
+
+    print(f"Error: No data found for {asset_name}")
+    return None
 
 
 def compare_pair(asset1_name, asset2_name, use_raw=False):
@@ -95,7 +141,9 @@ def compare_pair(asset1_name, asset2_name, use_raw=False):
 
     # Calculate correlation
     corr = df1['Close'].corr(df2['Close'])
-    print(f"\n  Price Correlation: {corr:.4f}")
+    ret_corr = df1['Close'].pct_change().corr(df2['Close'].pct_change())
+    print(f"\n  Price Correlation:  {corr:.4f}")
+    print(f"  Return Correlation: {ret_corr:.4f}")
     print(f"{'='*60}\n")
 
     # Create figure with two y-axes if prices are on different scales
@@ -129,8 +177,11 @@ def compare_pair(asset1_name, asset2_name, use_raw=False):
         ax1.legend(lines1 + lines2, labels1 + labels2, loc='upper left', fontsize=11)
 
     ax1.set_xlabel('Date', fontsize=12)
-    ax1.set_title(f'{asset1_name} vs {asset2_name}\nCorrelation: {corr:.4f}',
-                  fontsize=14, fontweight='bold')
+    ax1.set_title(
+        f'{asset1_name} vs {asset2_name}\n'
+        f'Price Corr: {corr:.4f}  |  Return Corr: {ret_corr:.4f}',
+        fontsize=14, fontweight='bold'
+    )
     ax1.grid(alpha=0.3)
 
     plt.tight_layout()
@@ -138,13 +189,17 @@ def compare_pair(asset1_name, asset2_name, use_raw=False):
 
 
 def list_available_assets():
-    """List all available assets"""
-    base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    processed_path = os.path.join(base_path, "data", "processed")
+    """List all available assets from the processed file."""
+    df_all = _load_all_processed()
+    if df_all is not None and 'ticker' in df_all.columns:
+        return sorted(df_all['ticker'].unique().tolist())
 
-    if os.path.exists(processed_path):
-        files = [f.replace('_processed.csv', '') for f in os.listdir(processed_path)
-                 if f.endswith('_processed.csv') and f.startswith('Asset_')]
+    # Fallback: list from raw directory
+    base_path = _get_base_path()
+    raw_path = os.path.join(base_path, "data", "raw")
+    if os.path.exists(raw_path):
+        files = [f.replace('.csv', '') for f in os.listdir(raw_path)
+                 if f.endswith('.csv') and f.startswith('Asset_')]
         return sorted(files)
     return []
 
@@ -265,6 +320,7 @@ if __name__ == "__main__":
     elif len(sys.argv) == 2:
         print("\nUsage: python compare_pair.py              # Show all similar pairs")
         print("       python compare_pair.py <Asset1> <Asset2>  # Compare specific pair")
+        print("       python compare_pair.py <Asset1> <Asset2> --raw  # Use raw data")
         sys.exit(1)
     else:
         asset1 = sys.argv[1]
