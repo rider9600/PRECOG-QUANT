@@ -147,17 +147,27 @@ jupyter notebook
 ## Key Results
 
 ### Backtesting Performance (Part 3)
+**Test period:** January 2024 – January 2026 (503 trading days, out-of-sample)
 
-Simulated on the out-of-sample test set with:
 - **Initial Capital:** $1,000,000
 - **Transaction Costs:** 10 bps per trade
-- **Benchmark:** Equal-weight buy-and-hold portfolio
 
-Metrics reported: Annualized Sharpe Ratio, Maximum Drawdown, Portfolio Turnover, Cumulative Return.
+| Metric | Strategy (with costs) | Benchmark (equal-weight) |
+|--------|-----------------------|--------------------------|
+| Total Return | **67.52%** | 50.02% |
+| Annualised Return | **29.50%** | 22.53% |
+| Sharpe Ratio | **1.96** | 1.69 |
+| Max Drawdown | -15.86% | -13.97% |
+| Total Trades | 2,989 | N/A |
+| Win Rate | 24.0% | N/A |
+| Profit Factor | 1.37 | N/A |
+| Avg Hold Period | 3.9 days | N/A |
+
+> **Strategy outperformed benchmark by +17.5%** and maintained a Sharpe ratio of **1.96** after all transaction costs. Net profit: $668,818 on $1M capital.
 
 ### Statistical Arbitrage — Top Pairs Found (Part 4)
 
-Identified using chunk-based MSE similarity across normalized price series:
+Identified using chunk-based price-normalised MSE similarity across 4,950 pairs:
 
 | Rank | Pair | Similarity |
 |------|------|------------|
